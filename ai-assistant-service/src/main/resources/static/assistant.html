@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistant médical IA</title>
+<style>
+  :root {
+    --bg: #f4f7fb; --card: #ffffff; --text: #1d2733; --muted: #5d6b7c; --border: #dbe3ec;
+    --primary: #0f766e; --primary-text: #ffffff; --user: #dff3f0; --bot: #eef2f7;
+    --warn-bg: #fff4d6; --warn-text: #7a5600; --danger: #b42318; --danger-bg: #fee4e2;
+    --ok: #067647; --ok-bg: #dcfae6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1720; --card: #17212c; --text: #e6edf5; --muted: #9aa8b8; --border: #2a3846;
+      --primary: #2dd4bf; --primary-text: #06231f; --user: #123b37; --bot: #1f2b38;
+      --warn-bg: #3a2f0b; --warn-text: #f5d37a; --danger: #fda29b; --danger-bg: #4a1d1a;
+      --ok: #75e0a7; --ok-bg: #12372a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.4rem; margin: 8px 0 2px; }
+  .sub { color: var(--muted); margin: 0 0 14px; font-size: .92rem; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  input[type=text], input[type=password] { flex: 1; min-width: 140px; padding: 10px; border-radius: 8px;
+         border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 1rem; }
+  button { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--card);
+           color: var(--text); font-size: .95rem; cursor: pointer; }
+  button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); font-weight: 600; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  .banner { background: var(--warn-bg); color: var(--warn-text); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: .92rem; }
+  #log { min-height: 220px; max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  .msg { padding: 10px 12px; border-radius: 12px; max-width: 92%; white-space: pre-wrap; line-height: 1.4; }
+  .msg.user { background: var(--user); align-self: flex-end; }
+  .msg.bot { background: var(--bot); align-self: flex-start; }
+  .msg.err { background: var(--danger-bg); color: var(--danger); align-self: flex-start; }
+  .msg.ok { background: var(--ok-bg); color: var(--ok); align-self: flex-start; }
+  .emergency { border: 2px solid var(--danger); background: var(--danger-bg); color: var(--danger); font-weight: 600; }
+  .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .badge { font-size: .75rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+  .badge.URGENT { color: var(--warn-text); background: var(--warn-bg); border-color: transparent; }
+  .badge.EMERGENCY { color: var(--danger); background: var(--danger-bg); border-color: transparent; }
+  .slots { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .slot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+          background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .chip { font-size: .82rem; padding: 6px 10px; border-radius: 999px; }
+  .hidden { display: none; }
+  .disclaimer { color: var(--muted); font-size: .8rem; margin-top: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🩺 Assistant médical IA</h1>
+  <p class="sub">Décrivez vos symptômes : l'assistant vous oriente vers la bonne spécialité et propose des créneaux disponibles.</p>
+
+  <div id="gatewayWarning" class="banner hidden">
+    Ouvrez cette page via la gateway : <b>http://localhost:8888/ai-assistant-service/assistant.html</b>
+    (sinon la connexion et la réservation ne fonctionneront pas).
+  </div>
+
+  <section id="loginCard" class="card">
+    <strong>Connexion</strong>
+    <div class="row" style="margin-top:8px">
+      <input id="username" type="text" placeholder="Utilisateur" value="patient" autocomplete="username">
+      <input id="password" type="password" placeholder="Mot de passe" value="1234" autocomplete="current-password">
+      <button id="loginBtn" class="primary">Se connecter</button>
+    </div>
+    <div id="loginError" class="msg err hidden" style="margin-top:8px"></div>
+  </section>
+
+  <section id="chatCard" class="card hidden">
+    <div class="row" style="margin-bottom:10px">
+      <input id="patientName" type="text" placeholder="Votre nom (pour la réservation)" value="">
+      <button id="logoutBtn">Déconnexion</button>
+    </div>
+    <div id="log" aria-live="polite"></div>
+    <div class="chips" id="examples"></div>
+    <div class="row" style="margin-top:10px">
+      <input id="message" type="text" maxlength="1000" placeholder="Ex : j'ai des palpitations depuis hier soir…">
+      <button id="sendBtn" class="primary">Envoyer</button>
+    </div>
+    <div class="disclaimer">Cet assistant oriente vers une spécialité, il ne remplace pas un avis médical. En cas d'urgence, appelez le 190 (SAMU).</div>
+  </section>
+</main>
+
+<script>
+(function () {
+  const PREFIX = '/ai-assistant-service/';
+  const EXAMPLES = ["J'ai des boutons qui me démangent", "Mon fils a de la fièvre depuis hier",
+                    "J'ai des palpitations et la tension élevée", "J'ai une douleur à la poitrine"];
+  let token = null;
+  const $ = (id) => document.getElementById(id);
+
+  if (!location.pathname.startsWith(PREFIX)) { $('gatewayWarning').classList.remove('hidden'); }
+
+  function addMsg(text, cls) {
+    const div = document.createElement('div');
+    div.className = 'msg ' + cls;
+    div.textContent = text;            // textContent : jamais de HTML venant de l'IA
+    $('log').appendChild(div);
+    $('log').scrollTop = $('log').scrollHeight;
+    return div;
+  }
+
+  function formatDate(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) { return String(iso); }
+    return d.toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function showLogin(message) {
+    token = null;
+    $('chatCard').classList.add('hidden');
+    $('loginCard').classList.remove('hidden');
+    if (message) { const e = $('loginError'); e.textContent = message; e.classList.remove('hidden'); }
+  }
+
+  async function login() {
+    $('loginError').classList.add('hidden');
+    $('loginBtn').disabled = true;
+    try {
+      const res = await fetch('/auth-service/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: $('username').value.trim(), password: $('password').value })
+      });
+      if (!res.ok) { showLogin(res.status === 401 ? 'Identifiants invalides.' : 'Connexion impossible (code ' + res.status + ').'); return; }
+      token = (await res.text()).trim();
+      $('loginCard').classList.add('hidden');
+      $('chatCard').classList.remove('hidden');
+      if (!$('patientName').value) { $('patientName').value = $('username').value.trim(); }
+      if (!$('log').children.length) {
+        addMsg("Bonjour ! Décrivez-moi vos symptômes et je vous orienterai vers le bon médecin.", 'bot');
+      }
+    } catch (e) {
+      showLogin('Impossible de joindre le serveur. Vérifiez que la gateway et auth-service sont démarrés.');
+    } finally { $('loginBtn').disabled = false; }
+  }
+
+  function renderBotResponse(r) {
+    const div = addMsg(r.reply || '', 'bot');
+    if (r.urgency === 'EMERGENCY') { div.classList.add('emergency'); }
+
+    const meta = document.createElement('div'); meta.className = 'meta';
+    [['Spécialité : ' + r.specialty, ''], [r.urgency, r.urgency],
+     [String(r.source || '').startsWith('AI:') ? 'IA' : 'Moteur local', '']].forEach(([t, c]) => {
+      const b = document.createElement('span'); b.className = 'badge ' + c; b.textContent = t; meta.appendChild(b);
+    });
+    div.appendChild(meta);
+
+    if (Array.isArray(r.suggestions) && r.suggestions.length) {
+      const list = document.createElement('div'); list.className = 'slots';
+      r.suggestions.forEach((s) => {
+        const row = document.createElement('div'); row.className = 'slot';
+        const label = document.createElement('span');
+        label.textContent = s.doctorName + ' (' + s.specialty + ') — ' + formatDate(s.dateTime);
+        const btn = document.createElement('button'); btn.className = 'primary'; btn.textContent = 'Réserver';
+        btn.addEventListener('click', () => book(s, btn));
+        row.appendChild(label); row.appendChild(btn); list.appendChild(row);
+      });
+      div.appendChild(list);
+    }
+  }
+
+  async function send(text) {
+    text = (text || '').trim();
+    if (!text || !token) { return; }
+    addMsg(text, 'user');
+    $('message').value = '';
+    $('sendBtn').disabled = true;
+    const pending = addMsg('…', 'bot');
+    try {
+      const res = await fetch(PREFIX + 'assistant/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        body: JSON.stringify({ message: text })
+      });
+      pending.remove();
+      if (res.status === 401 || res.status === 403) { showLogin('Session expirée, reconnectez-vous.'); return; }
+      if (!res.ok) { addMsg("L'assistant a rencontré un problème (code " + res.status + ').', 'err'); return; }
+      renderBotResponse(await res.json());
+    } catch (e) {
+      pending.remove();
+      addMsg("Impossible de joindre l'assistant. Vérifiez que les services sont démarrés.", 'err');
+    } finally { $('sendBtn').disabled = false; }
+  }
+
+  async function book(s, btn) {
+    const name = $('patientName').value.trim();
+    if (!name) { addMsg('Indiquez votre nom (en haut) avant de réserver.', 'err'); $('patientName').focus(); return; }
+    btn.disabled = true;
+    try {
+      const res = await fetch('/appointment-service/appointments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        body: JSON.stringify({ doctorId: s.doctorId, slotId: s.slotId, patientName: name })
+      });
+      if (res.status === 401 || res.status === 403) { showLogin('Session expirée, reconnectez-vous.'); return; }
+      if (res.status === 409) { addMsg("Ce créneau vient d'être réservé par quelqu'un d'autre. Choisissez-en un autre.", 'err'); return; }
+      if (!res.ok) { btn.disabled = false; addMsg('Réservation impossible (code ' + res.status + ').', 'err'); return; }
+      const a = await res.json();
+      btn.textContent = 'Réservé ✓';
+      addMsg('✅ Rendez-vous confirmé' + (a.id ? ' (n° ' + a.id + ')' : '') + ' avec ' + s.doctorName + ' le ' + formatDate(s.dateTime) + '.', 'ok');
+    } catch (e) {
+      btn.disabled = false;
+      addMsg('Réservation impossible : serveur injoignable.', 'err');
+    }
+  }
+
+  EXAMPLES.forEach((t) => {
+    const b = document.createElement('button'); b.className = 'chip'; b.textContent = t;
+    b.addEventListener('click', () => send(t)); $('examples').appendChild(b);
+  });
+  $('loginBtn').addEventListener('click', login);
+  $('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') { login(); } });
+  $('sendBtn').addEventListener('click', () => send($('message').value));
+  $('message').addEventListener('keydown', (e) => { if (e.key === 'Enter') { send($('message').value); } });
+  $('logoutBtn').addEventListener('click', () => { $('log').textContent = ''; showLogin(); });
+})();
+</script>
+</body>
+</html>
